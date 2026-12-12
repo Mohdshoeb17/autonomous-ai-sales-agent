@@ -21,11 +21,20 @@ if (env.nodeEnv !== 'test') {
   app.use(morgan('dev'));
 }
 
+app.get('/', (req, res) => {
+  res.json({
+    success: true,
+    service: 'SkillBridge AI Sales Agent Backend',
+    health: '/api/health',
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({
     success: true,
     service: 'SkillBridge AI Sales Agent Backend',
     dbConnected: mongoose.connection.readyState === 1,
+    dbError: app.locals.lastDbError || null,
     geminiConfigured: Boolean(env.geminiApiKey && env.geminiApiKey !== 'your_google_gemini_api_key_here'),
     timestamp: new Date().toISOString(),
   });

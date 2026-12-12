@@ -3,17 +3,28 @@ const { connectDB } = require('./config/db');
 const app = require('./app');
 const { startCronJobs } = require('./services/cron.service');
 
-async function startServer() {
+let cronStarted = false;
+
+async function connectWithRetry() {
   try {
     await connectDB();
-    startCronJobs();
-    app.listen(env.port, () => {
-      console.log(`[Server] SkillBridge AI Backend listening on http://localhost:${env.port}`);
-    });
+    app.locals.lastDbError = null;
+    if (!cronStarted) {
+      startCronJobs();
+      cronStarted = true;
+    }
   } catch (err) {
-    console.error('[Server] Startup failed:', err);
-    process.exit(1);
+    app.locals.lastDbError = err.message;
+    console.error(`[DB] Connection failed: ${err.message}. Retrying in 10s...`);
+    setTimeout(connectWithRetry, 10000);
   }
+}
+
+function startServer() {
+  app.listen(env.port, '0.0.0.0', () => {
+    console.log(`[Server] SkillBridge AI Backend listening on port ${env.port}`);
+    connectWithRetry();
+  });
 }
 
 startServer();
