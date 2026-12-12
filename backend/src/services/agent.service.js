@@ -362,21 +362,37 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
           historyParts.push({ role: 'model', parts: [{ text: 'Continuing conversation.' }] });
         }
 
-        const chat = model.startChat({ history: historyParts });
-        let response = await withTimeout(chat.sendMessage(message), timeoutMs, `Gemini ${modelName}`);
+        const contents = [...historyParts, { role: 'user', parts: [{ text: message }] }];
+        let lastResponse = null;
 
-        // Tool calling loop (max 6 rounds)
+        // Tool calling loop (max 6 rounds) using role:'user' for functionResponse parts (required by Gemini 2.5+)
         for (let round = 0; round < 6; round++) {
-          const usage = response.response?.usageMetadata;
+          lastResponse = await withTimeout(
+            model.generateContent({ contents }),
+            timeoutMs,
+            round === 0 ? `Gemini ${modelName}` : `Gemini ${modelName} tool-response`
+          );
+
+          const usage = lastResponse.response?.usageMetadata;
           if (usage) {
             totalPromptTokens += usage.promptTokenCount || 0;
             totalCompletionTokens += usage.candidatesTokenCount || 0;
           }
 
-          const calls = response.response?.functionCalls?.();
+          const calls = lastResponse.response?.functionCalls?.();
           if (!calls || calls.length === 0) {
-            finalReply = response.response.text();
+            finalReply = lastResponse.response.text();
             break;
+          }
+
+          const modelContent = lastResponse.response?.candidates?.[0]?.content;
+          if (modelContent) {
+            contents.push(modelContent);
+          } else {
+            contents.push({
+              role: 'model',
+              parts: calls.map((c) => ({ functionCall: { name: c.name, args: c.args || {} } })),
+            });
           }
 
           const functionResponses = [];
@@ -400,15 +416,11 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
             });
           }
 
-          response = await withTimeout(
-            chat.sendMessage(functionResponses),
-            timeoutMs,
-            `Gemini ${modelName} tool-response`
-          );
+          contents.push({ role: 'user', parts: functionResponses });
         }
 
         if (!finalReply) {
-          finalReply = response.response?.text?.() || 'I have updated your details and am ready to assist further.';
+          finalReply = lastResponse?.response?.text?.() || 'I have updated your details and am ready to assist further.';
         }
 
         // Success! Exit retry & model loops
