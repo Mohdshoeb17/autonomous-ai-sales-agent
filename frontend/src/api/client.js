@@ -1,6 +1,10 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
+const API_BASE_URL =
+  rawBaseUrl === 'https://autonomous-ai-sales-agent.onrender.com/api'
+    ? 'https://autonomous-ai-sales-agent-1.onrender.com/api'
+    : rawBaseUrl;
 
 const api = axios.create({
   baseURL: API_BASE_URL,
