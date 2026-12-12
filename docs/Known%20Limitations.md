@@ -1,0 +1,7 @@
+# Known Limitations & Production Hardening Roadmap
+
+1. **Simulated Outreach Channels Only:** Follow-up deliveries (`in_app`, `email_sim`, `whatsapp_sim`) are intentionally simulated inside MongoDB for prototype safety; real production rollout requires integrating SendGrid/SES and Meta WhatsApp Business API with webhook delivery receipts.
+2. **Checkout Payment Verification:** `mark_converted` enforces a minimum payment reference format and human/policy checks, but does not call a live payment gateway (Razorpay/Stripe). Production requires webhook signature verification (`HMAC-SHA256`) before marking `Sale.paymentVerificationStatus = 'verified'`.
+3. **MongoDB-Backed Vector Store Scale:** Storing embeddings inside `Product.knowledgeChunks` works well for dozens of courses (`<5,000` chunks). Scaling to thousands of documents/PDFs should switch `rag.service.js` to managed Pinecone (`PINECONE_API_KEY`) or MongoDB Atlas Vector Search (`$vectorSearch`).
+4. **Deterministic Fallback vs. Live LLM Nuance:** When `GEMINI_API_KEY` is missing or external APIs fail (Scenario 6), the resilient fallback enforces compliance (opt-out, discount escalation, RAG price lookup) deterministically without full open-ended prose synthesis.
+5. **Single-Process `node-cron`:** Running `node-cron` inside the Express process assumes a single backend instance on Render. Multi-instance horizontal scaling should extract `cron.service.js` into a dedicated worker or BullMQ/Redis job queue with distributed locks.
