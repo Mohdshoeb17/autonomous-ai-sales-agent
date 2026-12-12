@@ -43,4 +43,15 @@ async function invokeToolDirect(req, res, next) {
   }
 }
 
-module.exports = { chat, getToolLogs, invokeToolDirect };
+async function initiate(req, res, next) {
+  try {
+    const { leadId, sessionId } = req.body;
+    if (!leadId) return res.status(400).json({ success: false, message: 'leadId is required' });
+    const result = await agentService.initiateProactiveOutreach({ leadId, sessionId });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { chat, initiate, getToolLogs, invokeToolDirect };

@@ -486,4 +486,83 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
   };
 }
 
-module.exports = { processChatTurn, detectIntentAndSignals, estimateCostUsd };
+async function initiateProactiveOutreach({ leadId, sessionId }) {
+  const lead = await Lead.findById(leadId).populate('interestedProductId', 'name price').lean();
+  if (!lead) {
+    const err = new Error('Lead not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (lead.consent?.optedOut || lead.status === 'opted_out' || !lead.consent?.marketingAllowed) {
+    const err = new Error('Proactive outreach blocked: lead opted out of communications.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const conversation = await getOrCreateConversation({ leadId: lead._id, sessionId, channel: 'web_chat' });
+  const memory = await buildCustomerMemoryContext(lead._id, conversation._id);
+  const startTime = Date.now();
+  const hasApiKey = Boolean(env.geminiApiKey && env.geminiApiKey !== 'your_google_gemini_api_key_here');
+
+  let greeting = '';
+  let modelUsed = 'proactive-context-template';
+  let promptTokens = 0;
+  let completionTokens = 0;
+
+  if (hasApiKey) {
+    try {
+      const settings = await getSettings();
+      const genAI = new GoogleGenerativeAI(env.geminiApiKey);
+      const modelName = settings.aiConfig?.primaryModel || env.geminiPrimaryModel;
+      const model = genAI.getGenerativeModel({ model: modelName, systemInstruction: SYSTEM_INSTRUCTION });
+      const prompt = `Initiate a warm, concise 2-3 sentence outreach greeting for this lead based on their separate memory: ${JSON.stringify(
+        memory.customerProfile
+      )}. Returning customer: ${memory.isReturningCustomer}.`;
+      const res = await withTimeout(model.generateContent(prompt), settings.aiConfig?.timeoutMs || 15000, 'Gemini Outreach');
+      greeting = res.response.text();
+      modelUsed = modelName;
+      promptTokens = res.response?.usageMetadata?.promptTokenCount || 0;
+      completionTokens = res.response?.usageMetadata?.candidatesTokenCount || 0;
+    } catch {
+      // Fall back cleanly to contextual greeting
+    }
+  }
+
+  if (!greeting) {
+    const track = lead.interestedProductId?.name || lead.interestedProductName;
+    if (memory.isReturningCustomer) {
+      greeting = `Welcome back, ${lead.name}! Last time we discussed ${
+        track || 'your learning goals'
+      }${lead.budget ? ` (budget ₹${lead.budget.toLocaleString('en-IN')})` : ''}. Would you like to continue where we left off?`;
+    } else {
+      greeting = `Hi ${lead.name}! I'm Aria, your SkillBridge Academy advisor. I noticed your interest${
+        track ? ` in ${track}` : ''
+      }${lead.careerGoal ? ` toward "${lead.careerGoal}"` : ''}. What skills or career milestone are you aiming for next?`;
+    }
+  }
+
+  const latencyMs = Date.now() - startTime;
+  const costUsd = estimateCostUsd(modelUsed, promptTokens, completionTokens);
+  conversation.messages.push({
+    role: 'assistant',
+    content: greeting,
+    intent: 'proactive_outreach',
+    modelUsed,
+    latencyMs,
+    tokensUsed: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
+    estimatedCostUsd: costUsd,
+    timestamp: new Date(),
+  });
+  await conversation.save();
+
+  return {
+    conversationId: conversation._id,
+    sessionId: conversation.sessionId,
+    reply: greeting,
+    modelUsed,
+    latencyMs,
+    lead,
+  };
+}
+
+module.exports = { processChatTurn, initiateProactiveOutreach, detectIntentAndSignals, estimateCostUsd };

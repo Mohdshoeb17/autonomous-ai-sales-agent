@@ -161,12 +161,35 @@ async function evaluateLeadQualification(leadId, overrides = {}) {
     lead.status = 'qualified';
   }
 
+  // Derive automated sales disposition from current state
+  const latestObj = lead.objections?.[lead.objections.length - 1]?.category;
+  if (lead.consent?.optedOut || lead.status === 'opted_out') {
+    lead.salesDisposition = 'do_not_contact';
+  } else if (lead.status === 'converted') {
+    lead.salesDisposition = 'enrolled';
+  } else if (lead.status === 'escalated') {
+    lead.salesDisposition = 'escalated_to_advisor';
+  } else if (lead.status === 'lost') {
+    lead.salesDisposition = 'disqualified_budget';
+  } else if (latestObj === 'comparing_competitors') {
+    lead.salesDisposition = 'competitor_evaluation';
+  } else if (latestObj === 'expensive' || latestObj === 'want_discount' || latestObj === 'insufficient_budget') {
+    lead.salesDisposition = 'price_objection';
+  } else if (lead.nextFollowUpAt) {
+    lead.salesDisposition = 'callback_scheduled';
+  } else if (lead.status === 'qualified' || lead.status === 'contacted') {
+    lead.salesDisposition = 'nurturing';
+  } else {
+    lead.salesDisposition = 'pending_discovery';
+  }
+
   await lead.save();
 
   return {
     leadId: lead._id,
     score: lead.score,
     temperature: lead.temperature,
+    salesDisposition: lead.salesDisposition,
     thresholdsUsed: thresholds,
     breakdown,
     qualificationReason: lead.qualificationReason,

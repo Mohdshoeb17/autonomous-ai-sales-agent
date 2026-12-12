@@ -10,14 +10,20 @@ async function generateManagementReport({ type = 'on_demand', generatedBy = 'man
   const periodStart = new Date(now.getTime() - 24 * 3600 * 1000);
   const overview = await getAnalyticsOverview();
 
-  const [followUpStatsRaw, lostLeadsRaw] = await Promise.all([
+  const [followUpStatsRaw, lostLeadsRaw, dispositionRaw] = await Promise.all([
     FollowUp.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     Lead.find({ status: 'lost' }).select('name lostReason interestedProductName objections').lean(),
+    Lead.aggregate([{ $group: { _id: '$salesDisposition', count: { $sum: 1 } } }]),
   ]);
 
   const followupStats = {};
   for (const row of followUpStatsRaw) {
     followupStats[row._id] = row.count;
+  }
+
+  const salesDispositions = {};
+  for (const row of dispositionRaw) {
+    salesDispositions[row._id || 'pending_discovery'] = row.count;
   }
 
   const lostReasons = {};
@@ -36,6 +42,7 @@ async function generateManagementReport({ type = 'on_demand', generatedBy = 'man
       totalRevenueInr: overview.kpis.totalRevenue,
       avgLeadScore: overview.kpis.avgLeadScore,
     },
+    salesDispositions,
     conversionTrends: overview.charts.trends,
     productDemand: overview.charts.productDemand,
     objectionAnalysis: overview.charts.objectionDistribution,
@@ -176,6 +183,11 @@ Generated: ${new Date(report.createdAt).toISOString()} (${report.generatedBy})
 - **Conversion Rate:** ${sp.conversionRatePercent ?? 0}%
 - **Total Revenue:** ₹${(sp.totalRevenueInr ?? 0).toLocaleString('en-IN')}
 - **Average Lead Score:** ${sp.avgLeadScore ?? 0}/100
+
+### Sales Dispositions
+${Object.entries(m.salesDispositions || {})
+  .map(([disp, count]) => `- **${disp.replace(/_/g, ' ')}**: ${count}`)
+  .join('\n') || '- None recorded'}
 
 ### Product Demand
 ${(m.productDemand || [])

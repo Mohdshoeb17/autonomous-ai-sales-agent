@@ -98,4 +98,12 @@ test('Scenario 7: Opt-out request -> Immediately disables marketing & cancels pe
   assert.equal(updated.status, 'opted_out');
   const pendingFu = await FollowUp.find({ leadId: lead._id, status: 'pending' }).lean();
   assert.equal(pendingFu.length, 0);
+  assert.equal(updated.salesDisposition, 'do_not_contact');
+});
+
+test('Proactive AI Outreach Initiation & Sales Dispositions', async () => {
+  const lead = await Lead.findOne({ demoScenarioTag: 'SCENARIO_1_UNDECIDED' }).lean();
+  const initRes = await request(app).post('/api/agent/initiate').send({ leadId: lead._id.toString() });
+  assert.equal(initRes.status, 200);
+  assert.ok(initRes.body.reply.includes(lead.name));
 });

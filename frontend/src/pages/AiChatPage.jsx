@@ -154,6 +154,29 @@ export default function AiChatPage() {
     addToast(`Loaded ${sc.label}${match ? ` (${match.name})` : ''}`, 'info');
   };
 
+  const handleInitiateOutreach = async () => {
+    if (!selectedLeadId || sending) return;
+    setSending(true);
+    try {
+      const res = await api.post('/agent/initiate', { leadId: selectedLeadId, sessionId });
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: res.data.reply,
+          modelUsed: res.data.modelUsed,
+          latencyMs: res.data.latencyMs,
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+      addToast('AI initiated proactive outreach greeting!', 'success');
+    } catch (err) {
+      addToast(err.response?.data?.message || 'Proactive outreach blocked or failed', 'error');
+    } finally {
+      setSending(false);
+    }
+  };
+
   const lastAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
 
   return (
@@ -172,6 +195,13 @@ export default function AiChatPage() {
               />
               Simulate Gemini API Failure
             </label>
+            <button
+              onClick={handleInitiateOutreach}
+              disabled={!selectedLeadId || sending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" /> AI Initiate Outreach
+            </button>
             <button
               onClick={() => setShowNewModal(true)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-500"

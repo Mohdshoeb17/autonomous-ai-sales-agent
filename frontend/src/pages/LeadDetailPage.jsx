@@ -160,7 +160,13 @@ export default function LeadDetailPage() {
               ))}
             </div>
 
-            <div className="pt-2 border-t border-slate-100">
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500">Automated Disposition</span>
+                <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-medium text-indigo-700">
+                  {(lead.salesDisposition || 'pending_discovery').replace(/_/g, ' ')}
+                </span>
+              </div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Pipeline Status</label>
               <select
                 value={lead.status}

@@ -65,6 +65,7 @@ router.post('/agent/start-session', optionalAuth, async (req, res, next) => {
   }
 });
 router.post('/agent/chat', optionalAuth, agentCtrl.chat);
+router.post('/agent/initiate', optionalAuth, agentCtrl.initiate);
 router.get('/agent/tools/logs', requireAuth, agentCtrl.getToolLogs);
 router.post('/agent/tools/invoke', requireAuth, agentCtrl.invokeToolDirect);
 
