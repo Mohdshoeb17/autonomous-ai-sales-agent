@@ -11,6 +11,7 @@ const { getOrCreateConversation, buildCustomerMemoryContext } = require('./conve
 // Gemini pricing estimates (USD per 1M tokens) for cost telemetry
 const MODEL_RATES = {
   'gemini-2.5-flash': { inputPer1M: 0.15, outputPer1M: 0.6 },
+  'gemini-3.8-flash': { inputPer1M: 0.15, outputPer1M: 0.6 },
   'gemini-2.0-flash': { inputPer1M: 0.1, outputPer1M: 0.4 },
   'deterministic-resilient-fallback': { inputPer1M: 0, outputPer1M: 0 },
 };
@@ -284,17 +285,22 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
     };
   }
 
-  // Try Gemini models with retry + fallback chain
-  const modelChain = [
+  // Try Gemini models with retry + fallback chain (skipping deprecated 2.0-flash)
+  const rawChain = [
     settings.aiConfig?.primaryModel || env.geminiPrimaryModel,
     ...(settings.aiConfig?.fallbackModels || [env.geminiFallbackModel]),
+    'gemini-3.8-flash',
   ].filter(Boolean);
+  const modelChain = Array.from(
+    new Set(rawChain.map((m) => (m === 'gemini-2.0-flash' ? 'gemini-3.8-flash' : m)))
+  );
 
   const genAI = new GoogleGenerativeAI(env.geminiApiKey);
-  const timeoutMs = settings.aiConfig?.timeoutMs || 20000;
-  const maxRetries = settings.aiConfig?.maxRetries ?? 2;
+  const timeoutMs = settings.aiConfig?.timeoutMs || 25000;
+  const maxRetries = settings.aiConfig?.maxRetries ?? 1;
 
   let lastError = null;
+  const modelErrors = [];
   let finalReply = '';
   let usedModel = modelChain[0];
   let totalPromptTokens = 0;
@@ -327,7 +333,7 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
           .filter(Boolean)
           .join('\n');
 
-        const historyParts = [
+        const rawHistory = [
           { role: 'user', parts: [{ text: contextPreamble }] },
           {
             role: 'model',
@@ -339,9 +345,22 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
           },
           ...memory.recentTurns.slice(0, -1).map((t) => ({
             role: t.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: t.content }],
+            parts: [{ text: String(t.content || '') }],
           })),
         ];
+
+        // Strictly alternate user/model turns for Gemini startChat
+        const historyParts = [];
+        for (const turn of rawHistory) {
+          if (historyParts.length > 0 && historyParts[historyParts.length - 1].role === turn.role) {
+            historyParts[historyParts.length - 1].parts.push(...turn.parts);
+          } else {
+            historyParts.push(turn);
+          }
+        }
+        if (historyParts[historyParts.length - 1]?.role === 'user') {
+          historyParts.push({ role: 'model', parts: [{ text: 'Continuing conversation.' }] });
+        }
 
         const chat = model.startChat({ history: historyParts });
         let response = await withTimeout(chat.sendMessage(message), timeoutMs, `Gemini ${modelName}`);
@@ -372,10 +391,11 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
               status: toolOutcome.status,
               resultSummary: toolOutcome.ok ? 'success' : toolOutcome.error || 'blocked',
             });
+            const cleanOutcome = JSON.parse(JSON.stringify(toolOutcome));
             functionResponses.push({
               functionResponse: {
                 name: call.name,
-                response: toolOutcome,
+                response: cleanOutcome,
               },
             });
           }
@@ -396,6 +416,7 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
         break;
       } catch (err) {
         lastError = err;
+        modelErrors.push(`${modelName}#${attempt + 1}: ${err.message}`);
         const isRateLimit = /429|quota|rate limit/i.test(err.message);
         console.warn(
           `[Agent] Attempt ${attempt + 1} on ${modelName} failed (${isRateLimit ? 'rate-limit' : 'error'}): ${err.message}`
@@ -410,12 +431,13 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
 
   // If all Gemini models failed, drop cleanly into resilient fallback!
   if (lastError) {
+    const combinedErrors = modelErrors.join(' | ') || lastError.message;
     const fb = await runResilientFallback({
       lead,
       conversation,
       userMessage: message,
       ragHits,
-      apiErrorReason: lastError.message,
+      apiErrorReason: combinedErrors,
     });
     const latencyMs = Date.now() - startTime;
     conversation.messages.push({
@@ -441,7 +463,7 @@ async function processChatTurn({ leadId, sessionId, message, simulateFailure = f
       ragSources,
       modelUsed: 'deterministic-resilient-fallback',
       fallbackUsed: true,
-      fallbackReason: lastError.message,
+      fallbackReason: combinedErrors,
       latencyMs,
       lead: updatedLead,
     };

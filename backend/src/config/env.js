@@ -11,7 +11,7 @@ const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL || 'gemini-2.5-flash',
-  geminiFallbackModel: process.env.GEMINI_FALLBACK_MODEL || 'gemini-2.0-flash',
+  geminiFallbackModel: process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.8-flash',
   geminiEmbeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'text-embedding-004',
   pineconeApiKey: process.env.PINECONE_API_KEY || '',
   pineconeIndex: process.env.PINECONE_INDEX || '',

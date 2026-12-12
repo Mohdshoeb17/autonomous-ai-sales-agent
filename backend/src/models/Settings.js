@@ -25,7 +25,7 @@ const settingsSchema = new mongoose.Schema(
     },
     aiConfig: {
       primaryModel: { type: String, default: 'gemini-2.5-flash' },
-      fallbackModels: { type: [String], default: ['gemini-2.0-flash'] },
+      fallbackModels: { type: [String], default: ['gemini-3.8-flash'] },
       timeoutMs: { type: Number, default: 20000, min: 2000, max: 60000 },
       maxRetries: { type: Number, default: 2, min: 0, max: 5 },
       temperature: { type: Number, default: 0.3, min: 0, max: 1 },
