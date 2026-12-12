@@ -10,9 +10,25 @@ const { errorHandler, notFoundHandler } = require('./middleware/error.middleware
 const app = express();
 
 app.use(helmet());
+const allowedOrigins = (env.frontendUrl || '')
+  .split(',')
+  .map((u) => u.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: env.frontendUrl ? [env.frontendUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'] : '*',
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const cleanOrigin = origin.replace(/\/+$/, '');
+      if (
+        allowedOrigins.includes(cleanOrigin) ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin) ||
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanOrigin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked origin: ${origin}`));
+    },
     credentials: true,
   })
 );

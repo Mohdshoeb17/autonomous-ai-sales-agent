@@ -28,7 +28,9 @@ export default function LoginPage() {
       }
       navigate('/');
     } catch (err) {
-      addToast(err.response?.data?.message || 'Authentication failed', 'error');
+      const serverMsg = err.response?.data?.message;
+      const fallbackMsg = err.message ? `Connection error: ${err.message}` : 'Authentication failed';
+      addToast(serverMsg || fallbackMsg, 'error');
     } finally {
       setSubmitting(false);
     }
